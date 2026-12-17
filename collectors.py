@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import httpx
@@ -38,21 +39,23 @@ def _format_td(dt: timedelta) -> str:
 
 
 _cpu_brand_cache: str | None = None
+_cpu_brand_lock = Lock()
 
 
 def get_cpu_brand() -> str:
     global _cpu_brand_cache
-    if _cpu_brand_cache is not None:
-        return _cpu_brand_cache
-    try:
-        brand = str(get_cpu_info().get("brand_raw") or "")
-    except Exception:
-        return "Unknown CPU"
-    brand = brand.strip()
-    if brand.lower().endswith(("cpu", "processor")):
-        brand = brand.rsplit(" ", 1)[0]
-    _cpu_brand_cache = brand
-    return brand
+    with _cpu_brand_lock:
+        if _cpu_brand_cache is not None:
+            return _cpu_brand_cache
+        try:
+            brand = str(get_cpu_info().get("brand_raw") or "")
+        except Exception:
+            return "Unknown CPU"
+        brand = brand.strip()
+        if brand.lower().endswith(("cpu", "processor")):
+            brand = brand.rsplit(" ", 1)[0]
+        _cpu_brand_cache = brand
+        return brand
 
 
 def cpu_count() -> int | None:
