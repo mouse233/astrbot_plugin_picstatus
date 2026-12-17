@@ -11,7 +11,7 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
 from .bg_provider import BackgroundRequest, resolve_background
-from .collectors import collect_all
+from .collectors import collect_all, get_cpu_brand
 from .http_client import close_http_clients, get_http_client
 from .utils import ensure_dir
 
@@ -97,8 +97,14 @@ class PicStatusPlugin(Star):
         super().__init__(context)
         ensure_dir(CACHE_DIR)
         self.config = config if config is not None else {}
+        self._cpu_brand_warmup: asyncio.Task[str] | None = None
 
     async def initialize(self):
+        if self._cpu_brand_warmup is None:
+            self._cpu_brand_warmup = asyncio.create_task(
+                asyncio.to_thread(get_cpu_brand)
+            )
+
         cfg = getattr(self, "config", None)
         if not (hasattr(cfg, "get") and hasattr(cfg, "__setitem__")):
             logger.info("PicStatus plugin initialized")
@@ -301,5 +307,9 @@ class PicStatusPlugin(Star):
         yield event.image_result(image_to_send)
 
     async def terminate(self):
+        if self._cpu_brand_warmup is not None:
+            self._cpu_brand_warmup.cancel()
+            await asyncio.gather(self._cpu_brand_warmup, return_exceptions=True)
+            self._cpu_brand_warmup = None
         await close_http_clients()
         logger.info("PicStatus plugin terminated")
